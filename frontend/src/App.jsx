@@ -39,12 +39,33 @@ export default function App() {
   }, []);
 
   const canAnalyze = before && after && !busy;
-  const downloadReport = () => {
-    if (!result?.report) return;
-    const blob = new Blob([JSON.stringify(result.report, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = 'terrawatch-change-report.json'; a.click();
-    URL.revokeObjectURL(url);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const downloadReport = async () => {
+    if (!result?.report || pdfBusy) return;
+    setPdfBusy(true); setError('');
+    try {
+      const res = await fetch(`${API}/report/pdf`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ report: result.report, overlay: result.overlay }),
+      });
+      if (!res.ok) {
+        let detail = `PDF generation failed (HTTP ${res.status})`;
+        try { const data = await res.json(); if (data?.detail) detail = typeof data.detail === 'string' ? data.detail : detail; } catch { /* non-JSON error body */ }
+        throw new Error(detail);
+      }
+      const blob = await res.blob();
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const match = disposition.match(/filename="?([^";]+)"?/i);
+      const date = (result.report.generated_at || new Date().toISOString()).slice(0, 10);
+      const filename = match ? match[1] : `TerraWatch_Change_Report_${date}.pdf`;
+      const url = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+      const a = document.createElement('a'); a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setError(`Could not download PDF report: ${e.message}. Check that the backend is running at ${API}.`);
+    } finally { setPdfBusy(false); }
   };
   const analyze = async () => {
     setBusy(true); setError(''); setResult(null);
@@ -68,7 +89,6 @@ export default function App() {
       <div className="brand"><div className="brand-mark"><Satellite size={21}/></div><div><b>TerraWatch<span> AI</span></b><small>EARTH OBSERVATION</small></div></div>
       <div className="side-section">WORKSPACE</div>
       <div className="nav-item active"><ScanSearch size={17}/><span>Change Detection</span><span className="nav-pill">01</span></div>
-      <div className="nav-item muted"><Activity size={17}/><span>Analysis History</span></div>
       <div className="side-bottom"><div className="status-indicator"><span className={`status-dot ${health}`}></span><div><b>Analysis engine</b><small>{health === 'online' ? 'API connected' : health === 'checking' ? 'Connecting…' : 'Backend offline'}</small></div></div><div className="sidebar-note">HACKATHON PROTOTYPE<br/>v1.0.0 · LOCAL ENVIRONMENT</div></div>
     </aside>
 
@@ -89,7 +109,7 @@ export default function App() {
       {error && <div className="error-banner"><AlertTriangle size={18}/><span>{error}</span></div>}
 
       {result && <section className="results-section">
-        <div className="section-heading results-heading"><div><div className="section-kicker">02 / ANALYSIS OUTPUT</div><h2>Change intelligence</h2><p>Potential visual differences identified between the two captures.</p></div><button className="secondary-button" onClick={downloadReport}><FileDown size={16}/> Export report</button></div>
+        <div className="section-heading results-heading"><div><div className="section-kicker">02 / ANALYSIS OUTPUT</div><h2>Change intelligence</h2><p>Potential visual differences identified between the two captures.</p></div><button className="secondary-button" onClick={downloadReport} disabled={pdfBusy}>{pdfBusy ? <LoaderCircle className="spin" size={16}/> : <FileDown size={16}/>} Export report</button></div>
         <div className="stats-grid">
           <div className="stat-card"><div className="stat-label">CHANGED PIXELS</div><div className="stat-value">{stats.changed_pixel_count.toLocaleString()}</div><div className="stat-foot">Pixels in detected regions</div></div>
           <div className="stat-card accent-stat"><div className="stat-label">FLAGGED IMAGE AREA</div><div className="stat-value">{stats.changed_area_percentage}<small>%</small></div><div className="stat-foot">Approx. share of image pixels</div></div>
@@ -107,7 +127,7 @@ export default function App() {
             <div className="caution"><AlertTriangle size={15}/><span>Visual differences can be caused by shadows, clouds, seasonality, or image misalignment. Review before drawing conclusions.</span></div>
           </div>
         </div>
-        <div className="report-strip"><div className="report-icon"><FileDown size={20}/></div><div><b>Your analysis report is ready</b><p>Includes metrics, region coordinates, method, and limitations.</p></div><button className="secondary-button" onClick={downloadReport}>Download JSON <FileDown size={15}/></button></div>
+        <div className="report-strip"><div className="report-icon"><FileDown size={20}/></div><div><b>Your analysis report is ready</b><p>Includes metrics, region coordinates, method, and limitations.</p></div><button className="secondary-button" onClick={downloadReport} disabled={pdfBusy}>{pdfBusy ? <>Preparing PDF… <LoaderCircle className="spin" size={15}/></> : <>Download PDF <FileDown size={15}/></>}</button></div>
       </section>}
 
       {!result && <section className="empty-state"><div className="empty-icon"><ImageIcon size={22}/></div><div><b>Your analysis workspace is ready</b><p>Upload both images to reveal detected changes, region metrics, and your exportable report.</p></div><div className="empty-status"><span></span> READY</div></section>}
