@@ -1,11 +1,12 @@
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException, Body
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 import cv2
 import numpy as np
 import base64
 import os
 from datetime import datetime, timezone
+from report_pdf import build_report_pdf, report_filename
 
 app = FastAPI(
     title="TerraWatch AI",
@@ -32,6 +33,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
 )
 
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp"}
@@ -348,3 +350,38 @@ async def analyze(before: UploadFile = File(...), after: UploadFile = File(...))
         "regions": regions,
         "report": report,
     })
+
+
+
+@app.post("/report/pdf")
+def report_pdf(payload: dict = Body(...)):
+    """Render the JSON report returned by /analyze as a downloadable PDF.
+
+    Accepts either the bare ``report`` object, ``{"report": {...}, "overlay": "<data URL>"}``,
+    or ``{"reports": [{...}, ...]}`` for multiple reports in one document.
+    The existing /analyze JSON contract is unchanged.
+    """
+    if isinstance(payload.get("reports"), list):
+        reports = payload["reports"]
+        images = payload.get("images") if isinstance(payload.get("images"), list) else None
+    elif isinstance(payload.get("report"), dict):
+        reports = payload["report"]
+        images = {"overlay": payload.get("overlay")}
+    else:
+        reports, images = payload, None
+
+    report_list = reports if isinstance(reports, list) else [reports]
+    if not report_list or not all(isinstance(r, dict) and r for r in report_list):
+        raise HTTPException(status_code=400, detail="Report data is missing or invalid.")
+
+    try:
+        pdf_bytes = build_report_pdf(reports, images)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not generate PDF report: {exc}")
+
+    filename = report_filename(report_list[0])
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
