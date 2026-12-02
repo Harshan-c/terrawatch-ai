@@ -7,8 +7,8 @@ A hackathon-ready satellite image change detection demo.
 - Node.js 18+
 - VS Code
 
-## 1. Backend setup(using python)
-Open a terminal in VS Code: 
+## 1. Backend setup
+Open a terminal in VS Code:
 
 ```bash
 cd backend
@@ -53,5 +53,6 @@ Open the local URL printed by Vite (usually http://localhost:5173).
 - Generate a highlighted change overlay
 - Calculate changed-pixel percentage
 - Download a JSON incident report
+- Download a formatted PDF report (`POST /report/pdf`, rendered with ReportLab)
 
 This MVP does not georeference images, estimate real-world area, or classify the cause of changes.
